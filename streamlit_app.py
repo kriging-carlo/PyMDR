@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import re
 import streamlit as st
-
 
 st.set_page_config(
     page_title="PyMDR Tool v1.0",
@@ -10,254 +10,661 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-st.markdown(
-    """
+SOURCE_HTML = r"""<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>PyMDR Tool v1.0 | PAH Source Diagnostic</title>
     <style>
-    :root { --blue:#405e91; --blue-soft:#eaf0fa; --ink:#263348; --muted:#68778e; }
-    .stApp { background:#f4f6fb; color:var(--ink); }
-    .block-container { max-width:1700px; padding-top:1rem; padding-bottom:5rem; }
-    .hero { background:linear-gradient(115deg,#304975,#5274a9); color:white; padding:20px 26px;
-            border-radius:12px; margin-bottom:14px; }
-    .hero h1 { color:white; margin:0; font-size:2rem; }
-    .hero p { color:#e3eafa; margin:.35rem 0 0; }
-    .section-title { color:var(--blue); font-size:1.05rem; font-weight:700; border-bottom:1px solid #dce3ef;
-                     padding:10px 0 6px; margin-top:8px; }
-    .table-head { color:#68778e; font-size:.72rem; text-transform:uppercase; font-weight:700; }
-    .row-label { background:#f7f9fd; border:1px solid #e7ecf5; border-radius:8px; padding:8px 10px;
-                 min-height:40px; margin:2px 0 5px; display:flex; align-items:center; }
-    .code-label { color:#68778e; }
-    .result-card { border:1px solid #dce3ef; background:white; border-radius:9px; padding:12px; margin:8px 0; }
-    .result-card h4 { margin:0; font-size:.95rem; }
-    .formula { color:#68778e; font-size:.78rem; }
-    .classification { background:#f1f5fc; border-left:3px solid #8198bd; border-radius:0 6px 6px 0;
-                      padding:7px 9px; margin-top:8px; font-size:.84rem; }
-    .threshold { color:#68778e; font-size:.76rem; line-height:1.55; margin-top:7px; }
-    .measured { display:inline-block; background:#eaf0fa; color:#435d88; padding:5px 8px; border-radius:6px;
-                font-size:.72rem; margin:2px; }
-    [data-testid="stVerticalBlockBorderWrapper"] { background:white; border-color:#dce3ef; }
+        :root {
+            --ink: #263348;
+            --muted: #68778e;
+            --line: #dce3ef;
+            --paper: #f4f6fb;
+            --accent: #405e91;
+            --accent-soft: #eaf0fa;
+            --white: #fff;
+            --red: #a84646;
+            --shadow: 0 10px 28px #30496d0a
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        body {
+            margin: 0;
+            background: var(--paper);
+            color: var(--ink);
+            font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif
+        }
+
+        header {
+            background: linear-gradient(115deg, #304975, #5274a9);
+            color: #fff;
+            padding: 23px max(24px, calc((100% - 1440px)/2))
+        }
+
+        header .eyebrow {
+            font-size: 10px;
+            letter-spacing: .16em;
+            text-transform: uppercase;
+            color: #d5e0f4;
+            font-weight: 700
+        }
+
+        h1 {
+            font-size: 32px;
+            line-height: 1.1;
+            margin: 6px 0
+        }
+
+        header p {
+            color: #e3eafa;
+            margin: 6px 0 0
+        }
+
+        .toolbar {
+            background: white;
+            border-bottom: 1px solid var(--line);
+            padding: 12px max(24px, calc((100% - 1440px)/2));
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap
+        }
+
+        .filters {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap
+        }
+
+        .filters button {
+            border: 0;
+            background: transparent;
+            color: #53637b;
+            padding: 8px 11px;
+            border-radius: 7px;
+            cursor: pointer;
+            font: 600 13px inherit
+        }
+
+        .filters button.active {
+            background: var(--accent-soft);
+            color: var(--accent)
+        }
+
+        .tools {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            margin-left: auto
+        }
+
+        .tools label {
+            font-size: 12px;
+            color: var(--muted);
+            font-weight: 650
+        }
+
+        .tools select,
+        .tools input {
+            height: 36px;
+            padding: 7px 10px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: #fff;
+            color: var(--ink);
+            font: inherit
+        }
+
+        .tools input {
+            width: min(260px, 45vw)
+        }
+
+        main {
+            max-width: 1500px;
+            margin: 16px auto 70px;
+            padding: 0 18px;
+            display: grid;
+            grid-template-columns: minmax(0, 1.8fr) minmax(340px, .85fr);
+            gap: 14px;
+            align-items: start
+        }
+
+        .panel {
+            background: white;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            overflow: hidden
+        }
+
+        .panel-head {
+            padding: 15px 17px 10px
+        }
+
+        .panel-head h2 {
+            font-size: 18px;
+            margin: 0
+        }
+
+        .panel-head p {
+            font-size: 12px;
+            color: var(--muted);
+            margin: 4px 0 0
+        }
+
+        .groups {
+            padding: 0 12px 12px
+        }
+
+        .group {
+            border-top: 1px solid var(--line)
+        }
+
+        .group h3 {
+            font-size: 13px;
+            margin: 0;
+            padding: 10px 5px 7px;
+            color: var(--accent)
+        }
+
+        .table-wrap {
+            overflow-x: auto
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 0 4px;
+            min-width: 480px
+        }
+
+        .data-table th {
+            text-align: left;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: .08em;
+            color: var(--muted);
+            font-weight: 700;
+            padding: 0 9px 4px
+        }
+
+        .data-table td {
+            background: #f7f9fd;
+            padding: 6px 9px;
+            border-top: 1px solid #edf0f6;
+            border-bottom: 1px solid #edf0f6
+        }
+
+        .data-table tr td:first-child {
+            border-left: 1px solid #edf0f6;
+            border-radius: 7px 0 0 7px;
+            width: 36px;
+            color: var(--muted)
+        }
+
+        .data-table tr td:last-child {
+            border-right: 1px solid #edf0f6;
+            border-radius: 0 7px 7px 0
+        }
+
+        .data-table tr[hidden],
+        .group[hidden] {
+            display: none
+        }
+
+        .compound-name {
+            font-weight: 650
+        }
+
+        .short {
+            color: var(--muted);
+            font-size: 12px
+        }
+
+        .concentration {
+            width: 100%;
+            min-width: 95px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 7px 8px;
+            font: inherit;
+            color: var(--ink);
+            background: white
+        }
+
+        .concentration:focus,
+        .tools select:focus,
+        .tools input:focus {
+            outline: 2px solid #9db0d1;
+            outline-offset: 1px
+        }
+
+        .result-panel {
+            position: sticky;
+            top: 12px;
+            max-height: calc(100vh - 24px);
+            display: flex;
+            flex-direction: column
+        }
+
+        .results-head {
+            padding: 15px 16px 11px;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .results-head h2 {
+            font-size: 18px;
+            margin: 0
+        }
+
+        .results-head p {
+            color: var(--muted);
+            font-size: 12px;
+            margin: 4px 0 0
+        }
+
+        .result-content {
+            padding: 12px;
+            overflow: auto
+        }
+
+        .measured {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px
+        }
+
+        .measured span {
+            border-radius: 6px;
+            background: var(--accent-soft);
+            color: #435d88;
+            padding: 5px 7px;
+            font-size: 11px
+        }
+
+        .cards {
+            display: grid;
+            gap: 9px
+        }
+
+        .result-card {
+            border: 1px solid var(--line);
+            border-radius: 9px;
+            padding: 11px 12px;
+            background: #fff
+        }
+
+        .result-top {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px
+        }
+
+        .result-top strong {
+            font-size: 13px
+        }
+
+        .ratio {
+            font-size: 11px;
+            color: var(--muted);
+            margin-top: 2px
+        }
+
+        .value {
+            font-size: 17px;
+            font-weight: 750;
+            white-space: nowrap
+        }
+
+        .interp {
+            font-size: 12px;
+            padding: 7px 9px;
+            background: #f1f5fc;
+            border-left: 3px solid #8198bd;
+            border-radius: 0 6px 6px 0;
+            margin-top: 8px
+        }
+
+        .threshold-guide {
+            font-size: 11px;
+            line-height: 1.55;
+            color: var(--muted);
+            margin-top: 7px
+        }
+
+        .threshold-guide strong {
+            color: var(--ink)
+        }
+
+        .empty {
+            color: var(--muted);
+            background: #f7f9fd;
+            border: 1px dashed var(--line);
+            border-radius: 8px;
+            padding: 13px;
+            font-size: 13px
+        }
+
+        .actionbar {
+            position: fixed;
+            z-index: 5;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #ffffffed;
+            border-top: 1px solid var(--line);
+            padding: 10px max(24px, calc((100% - 1440px)/2));
+            display: flex;
+            gap: 9px;
+            backdrop-filter: blur(8px)
+        }
+
+        .btn {
+            border: 0;
+            border-radius: 8px;
+            padding: 10px 15px;
+            cursor: pointer;
+            font: 650 13px inherit
+        }
+
+        .btn.primary {
+            color: white;
+            background: var(--accent)
+        }
+
+        .btn.secondary {
+            color: var(--accent);
+            background: var(--accent-soft)
+        }
+
+        .error {
+            color: var(--red);
+            font-size: 12px;
+            padding: 0 16px 10px;
+            min-height: 4px
+        }
+
+        .note {
+            font-size: 11px;
+            color: var(--muted);
+            padding: 4px 14px 14px
+        }
+
+        .hidden {
+            display: none !important
+        }
+
+        @media(max-width:950px) {
+            main {
+                grid-template-columns: 1fr
+            }
+
+            .result-panel {
+                position: relative;
+                top: auto;
+                max-height: none
+            }
+
+            .result-content {
+                max-height: 65vh
+            }
+
+            .tools {
+                margin-left: 0
+            }
+        }
+
+        @media(max-width:600px) {
+            header {
+                padding: 20px
+            }
+
+            .toolbar {
+                padding: 10px 14px;
+                gap: 8px
+            }
+
+            .tools {
+                width: 100%;
+                flex-wrap: wrap
+            }
+
+            .tools input {
+                flex: 1;
+                width: 130px
+            }
+
+            main {
+                padding: 0 10px;
+                margin-top: 10px
+            }
+
+            .panel-head {
+                padding: 13px
+            }
+
+            .groups {
+                padding: 0 8px 10px
+            }
+
+            .actionbar {
+                padding: 9px 12px
+            }
+        }
     </style>
-    <div class="hero"><h1>PyMDR Tool <span style="color:#c8d7ef">v1.0</span></h1>
-    <p>PAH source identification using molecular diagnostic ratios</p></div>
-    """,
-    unsafe_allow_html=True,
+</head>
+
+<body>
+    <header>
+
+        <h1>PyMDR Tool <span style="color:#c8d7ef">v1.0</span></h1>
+        <p>PAH Source Identification Using Molecular Diagnostic Ratios</p>
+    </header>
+    <div class="toolbar">
+        <div class="filters" role="group" aria-label="Filter compounds"><button class="active"
+                data-filter="all">All</button><button data-filter="priority">USEPA 16 – Parent PAHs</button><button
+                data-filter="additional">Other Parent PAHs</button><button data-filter="alkylated">Alkylated PAHs</button><button
+                data-filter="sulphur">Sulphur Containing PAHs</button><button data-filter="homologues">Parent and Alkylated Homologues</button></div>
+        <div class="tools"><label for="unit">Unit</label><select id="unit">
+                <option>mg/kg</option>
+                <option>mg/L</option>
+            </select><label for="search">Find compound</label><input id="search" type="search"
+                placeholder="Search name or short form"></div>
+    </div>
+    <main>
+        <section class="panel" aria-labelledby="input-title">
+            <div class="panel-head">
+                <h2 id="input-title">Sample concentrations</h2>
+                <p>Enter measured concentrations. Blank fields count as 0; ratios appear only when their required inputs have been entered.</p>
+            </div>
+            <div class="groups" id="groups"></div>
+            <div class="error" id="error" role="alert"></div>
+        </section>
+        <aside class="panel result-panel" aria-labelledby="result-title">
+            <div class="results-head">
+                <h2 id="result-title">Diagnostic results</h2>
+                <p id="resultStatus">Enter values, then select Show Results</p>
+            </div>
+            <div class="result-content">
+                <div class="measured" id="measured"></div>
+                <div class="cards" id="results">
+                    <div class="empty">Your calculated ratios and source interpretations will appear here.</div>
+                </div>
+            </div>
+            <p class="note">Ratios are dimensionless. Interpretations are screening guides; consider matrix effects and
+                other evidence.</p>
+        </aside>
+    </main>
+    <div class="actionbar"><button class="btn primary" id="showResults">Show Results</button><button
+            class="btn secondary" id="clear">Clear values</button></div>
+    <script>
+        const groups = [
+            { key: 'priority', title: 'USEPA 16 – Parent PAHs', items: [['NAP', 'Naphthalene'], ['ACY', 'Acenaphthylene'], ['ACE', 'Acenaphthene'], ['FLU', 'Fluorene'], ['PHE', 'Phenanthrene'], ['ANT', 'Anthracene'], ['FLT', 'Fluoranthene'], ['PYR', 'Pyrene'], ['BaA', 'Benzo[a]anthracene'], ['CHR', 'Chrysene'], ['BbF', 'Benzo[b]fluoranthene'], ['BkF', 'Benzo[k]fluoranthene'], ['BaP', 'Benzo[a]pyrene'], ['IPY', 'Indeno[1,2,3-cd]pyrene'], ['DahA', 'Dibenzo[a,h]anthracene'], ['BPE', 'Benzo[g,h,i]perylene']] },
+            { key: 'additional', title: 'Additional Parent PAHs', items: [['BeP', 'Benzo(e)pyrene'], ['COR', 'Coronene']] },
+            { key: 'alkylated', title: 'Alkylated PAHs', items: [['RET', 'Retene'], ['MPHE', 'Methylphenanthrenes'], ['1-MPHE', '1-Methylphenanthrene'], ['2-MPHE', '2-Methylphenanthrene'], ['3-MPHE', '3-Methylphenanthrene'], ['9-MPHE', '9-Methylphenanthrene'], ['C2-PHE', 'Dimethylphenanthrene homologues (C2-alkyl phenanthrenes)'], ['C3-PHE', 'Trimethylphenanthrene homologues (C3-alkyl phenanthrenes)']] },
+            { key: 'sulphur', title: 'Sulphur Containing PAHs', items: [['DBT', 'Dibenzothiophene'], ['C2-DBT', 'Dimethyldibenzothiophene homologues'], ['C3-DBT', 'Trimethyldibenzothiophene homologues']] },
+            { key: 'homologues', title: 'Parent and Alkylated Homologues', items: [['NAP-series', 'Naphthalene Series', 2], ['PHE-series', 'Phenanthrene Series', 3], ['DBT-series', 'Dibenzothiophene Series', 3], ['FLT-series', 'Fluoranthene Series', 4], ['PYR-series', 'Pyrene Series', 4]] },
+            { key: 'other', title: 'Other PAH Groups', items: [['NAPs', 'Naphthalene series'], ['PHEs', 'Phenanthrene Series'], ['DBTs', 'Dibenzothiophene Series'], ['FLTs', 'Fluoranthene series'], ['PYRs', 'Pyrene Series']] }
+        ];
+        const compounds = groups.flatMap(group => group.items);
+        const pahCodes = compounds.map(([code]) => code).filter(code => !code.includes('DBT') && !code.endsWith('-series') && !['NAPs','PHEs','FLTs','PYRs'].includes(code));
+        const groupHost = document.getElementById('groups'); const touched = new Set();
+        function buildInputs() {
+            let rowNumber = 0;
+            groups.forEach(group => {
+                const section = document.createElement('section'); section.className = 'group'; section.dataset.group = group.key;
+                const title = document.createElement('h3'); title.textContent = group.title; section.append(title);
+                const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+                const table = document.createElement('table'); table.className = 'data-table';
+                const firstColumn = group.key === 'homologues' ? 'Rings' : 'No.';
+                table.innerHTML = `<thead><tr><th>${firstColumn}</th><th>PAH Name</th><th>Short form</th><th>Concentration</th></tr></thead>`;
+                const body = document.createElement('tbody');
+                group.items.forEach(([code, name, rings], itemIndex) => {
+                    const tr = document.createElement('tr'); tr.dataset.code = code; tr.dataset.search = `${name} ${code}`.toLowerCase();
+                    const baseNumber = { priority: 1, additional: 17, alkylated: 19, sulphur: 27, other: 30 }; const firstCell = group.key === 'homologues' ? rings : baseNumber[group.key] + itemIndex;
+                    tr.innerHTML = `<td>${firstCell}</td><td class="compound-name">${name}</td><td class="short">${code}</td><td><input class="concentration" type="number" min="0" step="any" inputmode="decimal" placeholder="Enter value" aria-label="${name} concentration"></td>`;
+                    tr.querySelector('input').addEventListener('input', () => { touched.add(code); refreshDerived() }); body.append(tr);
+                });
+                table.append(body); wrap.append(table); section.append(wrap); groupHost.append(section);
+            });
+        }
+        buildInputs();        const derivedTotals = [
+        ];
+        function refreshDerived() {
+            const values = {};
+            for (const [code] of compounds) { const row = [...document.querySelectorAll('.data-table tr')].find(item => item.dataset.code === code); values[code] = Number(row?.querySelector('input')?.value || 0) }
+            derivedTotals.forEach(item => { const output = document.getElementById(`derived-${item.code}`); if (!output) return; const complete = item.codes.every(code => touched.has(code)); output.textContent = complete ? format(sum(values,item.codes)) : 'Enter all required PAH values' });
+        }
+        function buildDerivedRows() {
+            const body = document.querySelector('.group[data-group="other"] tbody');
+            derivedTotals.forEach(item => { const row = document.createElement('tr'); row.dataset.search = `${item.name} ${item.code}`.toLowerCase(); row.innerHTML = `<td>${item.number}</td><td class="compound-name">${item.name}</td><td class="short">${item.code}</td><td><span class="derived-value" id="derived-${item.code}">Enter all required PAH values</span></td>`; body.append(row) });
+        }
+        buildDerivedRows();
+        function collect() { const values = {}; for (const [code] of compounds) { const input = [...document.querySelectorAll('.data-table tr')].find(row => row.dataset.code === code)?.querySelector('input'); values[code] = Number(input?.value || 0); if (!Number.isFinite(values[code]) || values[code] < 0) return { values, issue: `Enter a valid non-negative concentration for ${code}.` } } return { values, issue: '' } }
+        function refreshFilters() { const filter = document.querySelector('.filters button.active')?.dataset.filter || 'all', query = document.getElementById('search').value.trim().toLowerCase(); document.querySelectorAll('.group').forEach(section => { const categoryVisible = filter === 'all' || section.dataset.group === filter; let any = false; section.querySelectorAll('tbody tr').forEach(row => { const match = categoryVisible && row.dataset.search.includes(query); row.hidden = !match; if (match) any = true }); section.hidden = !any }) }
+        document.querySelectorAll('.filters button').forEach(button => button.addEventListener('click', () => { document.querySelector('.filters button.active').classList.remove('active'); button.classList.add('active'); refreshFilters() })); document.getElementById('search').addEventListener('input', refreshFilters); const ratios = [
+            { name: 'Anthracene isomer ratio', formula: 'ANT / (ANT + PHE)', calc: v => quot(v.ANT, v.ANT + v.PHE), interpret: x => x < .10 ? 'Petrogenic (< 0.10)' : x > .10 ? 'Pyrogenic (> 0.10)' : 'At threshold (0.10)' },
+            { name: 'Fluoranthene isomer ratio', formula: 'FLT / (FLT + PYR)', calc: v => quot(v.FLT, v.FLT + v.PYR), interpret: x => x < .40 ? 'Petrogenic (< 0.40)' : x <= .50 ? 'Liquid fossil fuel combustion (0.40–0.50)' : 'Grass, wood, or coal combustion (> 0.50)' },
+            { name: 'Benzo[a]anthracene ratio', formula: 'BaA / (BaA + CHR)', calc: v => quot(v.BaA, v.BaA + v.CHR), interpret: x => x < .20 ? 'Petrogenic (< 0.20)' : x <= .35 ? 'Mixed petrogenic and combustion sources (0.20–0.35)' : 'Pyrogenic, high-temperature combustion (> 0.35)' },
+            { name: 'Indeno[1,2,3-cd]pyrene ratio', formula: 'IPY / (IPY + BPE)', calc: v => quot(v.IPY, v.IPY + v.BPE), interpret: x => x < .20 ? 'Petrogenic (< 0.20)' : x <= .50 ? 'Liquid fossil fuel combustion / vehicular emissions (0.20–0.50)' : 'Grass, wood, or coal combustion (> 0.50)' },
+            { name: 'Benzofluoranthene ratio', formula: 'BbF / BkF', calc: v => quot(v.BbF, v.BkF), interpret: x => { const a = []; if (x >= 1.1 && x <= 1.5) a.push('Motor vehicle exhaust marker (1.1–1.5)'); if (x >= 2.5 && x <= 2.9) a.push('Aluminum smelter marker (2.5–2.9)'); if (x > .5) a.push('Above 0.50; diesel marker noted as matrix-dependent'); return a.length ? a.join('; ') : 'No listed marker range matched' } },
+            { name: 'Phenanthrene / anthracene', formula: 'PHE / ANT', calc: v => quot(v.PHE, v.ANT), interpret: x => x > 15 ? 'Petrogenic dominance (> 15)' : x > 10 ? 'Petrogenic indication (> 10; stronger criterion > 15)' : 'Pyrogenic dominance (< 10)' },
+            { name: 'Fluoranthene / pyrene', formula: 'FLT / PYR', calc: v => quot(v.FLT, v.PYR), interpret: x => x < 1 ? 'Petrogenic origin (< 1.0)' : x > 1 ? 'Pyrogenic origin (> 1.0)' : 'At threshold (1.0)' },
+            { name: 'Chrysene / benzo[a]anthracene', formula: 'CHR / BaA', calc: v => quot(v.CHR, v.BaA), interpret: x => x > 1 ? 'Petrogenic origin (> 1.0)' : x < 1 ? 'Pyrogenic origin (< 1.0)' : 'At threshold (1.0)' },
+            { name: 'Traffic emission ratio', formula: 'BaP / BPE', calc: v => quot(v.BaP, v.BPE), interpret: x => x < .60 ? 'Non-traffic / stationary, industrial, or coal emissions (< 0.60)' : x > .60 ? 'Traffic / motor vehicle emissions (> 0.60)' : 'At threshold (0.60)' },
+            { name: 'Diesel vs. gasoline ratio', formula: 'PYR / BaP', calc: v => quot(v.PYR, v.BaP), interpret: x => x < 1 ? 'Gasoline exhaust indication (< 1.0)' : near(x, 10, .5) ? 'Near the approximate diesel exhaust marker (~10)' : 'No listed threshold matched' },
+            { name: 'BPE / BaP exhaust ratio', formula: 'BPE / BaP', calc: v => quot(v.BPE, v.BaP), interpret: x => x >= 1.2 && x <= 2.2 ? 'Diesel exhaust marker (1.2–2.2)' : x >= 2.5 && x <= 3.3 ? 'Gasoline exhaust marker (2.5–3.3)' : 'No listed marker range matched' },
+            { name: 'Coronene traffic marker', formula: 'COR / BPE', calc: v => quot(v.COR, v.BPE), interpret: x => x > .4 ? `Elevated (> 0.4; gasoline vehicle marker; supplied range extends to ~1.0)` : 'Low; diesel or stationary combustion indication' },
+            { name: 'Coniferous biomass marker', formula: 'RET / (RET + CHR)', calc: v => quot(v.RET, v.RET + v.CHR), interpret: x => x > .5 ? 'Coniferous / softwood combustion marker (> 0.50)' : 'Low retene; fossil fuel combustion indication' },
+            { name: 'Photochemical aging ratio', formula: 'BeP / (BeP + BaP)', calc: v => quot(v.BeP, v.BeP + v.BaP), interpret: x => near(x, .5, .02) ? 'Near 0.50; fresh combustion indication' : x > .5 ? 'Aged / photodegraded aerosol indication (> 0.50)' : 'Below 0.50; not indicative of aging by supplied threshold' },
+            { name: 'Ring-number ratio', formula: 'LMW / HMW', calc: v => quot(sum(v, ['NAP', 'ACY', 'ACE', 'FLU', 'PHE', 'ANT']), sum(v, ['FLT', 'PYR', 'BaA', 'CHR', 'BbF', 'BkF', 'BaP', 'IPY', 'DahA', 'BPE'])), interpret: x => x > 1 ? 'Petrogenic dominance (> 1.0)' : x < 1 ? 'Pyrogenic dominance (< 1.0)' : 'At threshold (1.0)' },
+            { name: 'Combustion PAH fraction', formula: 'ΣCOMB / ΣPAHs', calc: v => { const comb = ['FLT', 'PYR', 'BaA', 'CHR', 'BbF', 'BkF', 'BaP', 'IPY', 'DahA']; return quot(sum(v, comb), sum(v, pahCodes)) }, interpret: x => x < .30 ? 'Petrogenic (< 0.30)' : x <= .70 ? 'Mixed sources (0.30–0.70)' : 'High-temperature combustion (> 0.70)' }
+        ];
+        const required = { 0: ['ANT', 'PHE'], 1: ['FLT', 'PYR'], 2: ['BaA', 'CHR'], 3: ['IPY', 'BPE'], 4: ['BbF', 'BkF'], 5: ['PHE', 'ANT'], 6: ['FLT', 'PYR'], 7: ['CHR', 'BaA'], 8: ['BaP', 'BPE'], 9: ['PYR', 'BaP'], 10: ['BPE', 'BaP'], 11: ['COR', 'BPE'], 12: ['RET', 'CHR'], 13: ['BeP', 'BaP'], 14: ['NAP', 'ACY', 'ACE', 'FLU', 'PHE', 'ANT', 'FLT', 'PYR', 'BaA', 'CHR', 'BbF', 'BkF', 'BaP', 'IPY', 'DahA', 'BPE'], 15: pahCodes }; const thresholdGuides = [
+            '&lt; 0.10: Petrogenic (unburned petroleum / fossil fuels)<br>&gt; 0.10: Pyrogenic (combustion processes)',
+            '&lt; 0.40: Petrogenic (unburned petroleum)<br>0.40–0.50: Liquid fossil fuel combustion (vehicle exhaust, crude oil)<br>&gt; 0.50: Grass, wood, or coal combustion',
+            '&lt; 0.20: Petrogenic<br>0.20–0.35: Mixed petrogenic and combustion sources<br>&gt; 0.35: Pyrogenic (high-temperature combustion)',
+            '&lt; 0.20: Petrogenic<br>0.20–0.50: Liquid fossil fuel combustion (vehicular emissions)<br>&gt; 0.50: Grass, wood, or coal combustion',
+            '1.1–1.5: Motor vehicle exhaust<br>2.5–2.9: Aluminum smelter emissions<br>&gt; 0.50: Diesel emissions marker (matrix-dependent)',
+            '&gt; 10 (or &gt; 15): Petrogenic dominance<br>&lt; 10: Pyrogenic dominance',
+            '&lt; 1.0: Petrogenic origin<br>&gt; 1.0: Pyrogenic origin',
+            '&gt; 1.0: Petrogenic origin<br>&lt; 1.0: Pyrogenic origin',
+            '&lt; 0.60: Non-traffic (stationary / industrial / coal)<br>&gt; 0.60: Traffic / motor vehicle emissions',
+            '~ 10: Diesel engine exhaust<br>&lt; 1.0: Gasoline engine exhaust',
+            '1.2–2.2: Diesel exhaust<br>2.5–3.3: Gasoline exhaust',
+            'Elevated (&gt; 0.4–1.0): Gasoline vehicle exhaust<br>Low: Diesel or stationary combustion',
+            '&gt; 0.50 (or elevated): Coniferous / softwood combustion<br>Low / ~ 0: Fossil fuel combustion',
+            '≈ 0.50: Fresh combustion emissions<br>&gt; 0.50: Aged / photodegraded aerosols (BaP degrades faster in UV)',
+            '&gt; 1.0: Petrogenic dominance (2–3 ring PAHs)<br>&lt; 1.0: Pyrogenic dominance (4–6 ring PAHs)',
+            '&lt; 0.30: Petrogenic<br>0.30–0.70: Mixed sources<br>&gt; 0.70: High-temperature combustion (COMB = 9 non-alkylated 4–6 ring PAHs)'
+        ];
+        function quot(a, b) { return b === 0 ? null : a / b }
+        function sum(v, keys) { return keys.reduce((total, key) => total + (v[key] ?? 0), 0) }
+        function near(x, target, tolerance) { return Math.abs(x - target) <= tolerance } function format(x) { return Number(x.toPrecision(4)).toLocaleString(undefined, { maximumSignificantDigits: 4 }) }
+        function calculate() { const { values, issue } = collect(); document.getElementById('error').textContent = issue; if (issue) return; if (touched.size < 2) { document.getElementById('error').textContent = 'Enter at least two compound values before calculating.'; return } const cards = document.getElementById('results'); cards.innerHTML = ''; let calculated = 0; ratios.forEach((ratio, index) => { if (!required[index].every(code => touched.has(code))) return; const value = ratio.calc(values); if (value === null || !Number.isFinite(value)) return; calculated++; const card = document.createElement('article'); card.className = 'result-card'; card.innerHTML = `<div class="result-top"><div><strong>${ratio.name}</strong><div class="ratio">${ratio.formula}</div></div><div class="value">${format(value)}</div></div><div class="interp">${ratio.interpret(value)}</div><div class="threshold-guide"><strong>Threshold guide</strong><br>${thresholdGuides[index]}</div>`; cards.append(card) }); document.getElementById('resultStatus').textContent = `${calculated} ratio${calculated === 1 ? '' : 's'} calculated · ${touched.size} measured values`; document.getElementById('measured').innerHTML = [...touched].map(code => { const info = compounds.find(item => item[0] === code); const row = [...document.querySelectorAll('.data-table tr')].find(item => item.dataset.code === code); return `<span>${info[1]} (${code}): ${format(Number(row.querySelector('input').value || 0))} ${document.getElementById('unit').value}</span>` }).join(''); if (!calculated) cards.innerHTML = '<div class="empty">No listed ratio can be calculated from these values. Check that the compounds used in a ratio have non-zero denominators.</div>' }
+        document.getElementById('showResults').onclick = calculate; document.getElementById('clear').onclick = () => { document.querySelectorAll('.concentration').forEach(input => input.value = ''); touched.clear(); document.getElementById('measured').innerHTML = ''; document.getElementById('results').innerHTML = '<div class="empty">Your calculated ratios and source interpretations will appear here.</div>'; document.getElementById('resultStatus').textContent = 'Enter values, then select Show Results'; document.getElementById('error').textContent = '' };</script>
+</body>
+
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+"""
+
+
+def scope_css(css: str) -> str:
+    """Keep the original dashboard styles inside its own app container."""
+    output: list[str] = []
+    position = 0
+    while position < len(css):
+        opening = css.find("{", position)
+        if opening < 0:
+            output.append(css[position:])
+            break
+
+        selector_text = css[position:opening].strip()
+        depth = 1
+        closing = opening + 1
+        while closing < len(css) and depth:
+            if css[closing] == "{":
+                depth += 1
+            elif css[closing] == "}":
+                depth -= 1
+            closing += 1
+        if depth:
+            output.append(css[position:])
+            break
+
+        rules = css[opening + 1:closing - 1]
+        if selector_text.startswith(("@media", "@supports", "@container")):
+            rules = scope_css(rules)
+        elif not selector_text.startswith("@"):
+            selectors = []
+            for selector in selector_text.split(","):
+                selector = selector.strip()
+                if selector in (":root", "html", "body"):
+                    selectors.append("#pymdr-root")
+                elif selector.startswith("body "):
+                    selectors.append("#pymdr-root " + selector[5:])
+                elif selector == "*":
+                    selectors.append("#pymdr-root, #pymdr-root *")
+                else:
+                    selectors.append("#pymdr-root " + selector)
+            selector_text = ", ".join(selectors)
+
+        output.append(f"{selector_text} {{{rules}}}")
+        position = closing
+    return "".join(output)
+
+
+style_match = re.search(r"<style[^>]*>(.*?)</style>", SOURCE_HTML, re.I | re.S)
+body_match = re.search(r"<body[^>]*>(.*?)</body>", SOURCE_HTML, re.I | re.S)
+if not style_match or not body_match:
+    st.error("The original MDR dashboard markup could not be loaded.")
+    st.stop()
+
+page_content = (
+    '<div id="pymdr-root">'
+    + body_match.group(1)
+    + "</div>"
+    + "<style>"
+    + scope_css(style_match.group(1))
+    + "</style>"
 )
-
-PRIORITY = [
-    (1, "NAP", "Naphthalene"), (2, "ACY", "Acenaphthylene"),
-    (3, "ACE", "Acenaphthene"), (4, "FLU", "Fluorene"),
-    (5, "PHE", "Phenanthrene"), (6, "ANT", "Anthracene"),
-    (7, "FLT", "Fluoranthene"), (8, "PYR", "Pyrene"),
-    (9, "BaA", "Benzo[a]anthracene"), (10, "CHR", "Chrysene"),
-    (11, "BbF", "Benzo[b]fluoranthene"), (12, "BkF", "Benzo[k]fluoranthene"),
-    (13, "BaP", "Benzo[a]pyrene"), (14, "IPY", "Indeno[1,2,3-cd]pyrene"),
-    (15, "DahA", "Dibenzo[a,h]anthracene"), (16, "BPE", "Benzo[g,h,i]perylene"),
-]
-ADDITIONAL = [(17, "BeP", "Benzo(e)pyrene"), (18, "COR", "Coronene")]
-ALKYLATED = [
-    (19, "RET", "Retene"), (20, "MPHE", "Methylphenanthrenes"),
-    (21, "1-MPHE", "1-Methylphenanthrene"), (22, "2-MPHE", "2-Methylphenanthrene"),
-    (23, "3-MPHE", "3-Methylphenanthrene"), (24, "9-MPHE", "9-Methylphenanthrene"),
-    (25, "C2-PHE", "C2-alkyl phenanthrenes (dimethylphenanthrene homologues)"),
-    (26, "C3-PHE", "C3-alkyl phenanthrenes (trimethylphenanthrene homologues)"),
-]
-SULPHUR = [
-    (27, "DBT", "Dibenzothiophene"),
-    (28, "C2-DBT", "C2-alkyl dibenzothiophenes (dimethyldibenzothiophene homologues)"),
-    (29, "C3-DBT", "C3-alkyl dibenzothiophenes (trimethyldibenzothiophene homologues)"),
-]
-HOMOLOGUES = [
-    (30, "NAPs", "Naphthalene series", 2), (31, "PHEs", "Phenanthrene series", 3),
-    (32, "DBTs", "Dibenzothiophene series", 3), (33, "FLTs", "Fluoranthene series", 4),
-    (34, "PYRs", "Pyrene series", 4),
-]
-
-GROUPS = [
-    ("USEPA 16 – Parent PAHs", PRIORITY),
-    ("Additional Parent PAHs", ADDITIONAL),
-    ("Alkylated PAHs", ALKYLATED),
-    ("Sulphur Containing PAHs", SULPHUR),
-    ("Parent and Alkylated Homologues", HOMOLOGUES),
-]
-FILTERS = ["All"] + [title for title, _ in GROUPS] + ["Other PAH Groups"]
-PAH_CODES = [code for _, code, _ in PRIORITY + ADDITIONAL + ALKYLATED]
-LMW_CODES = ["NAP", "ACY", "ACE", "FLU", "PHE", "ANT"]
-HMW_CODES = ["FLT", "PYR", "BaA", "CHR", "BbF", "BkF", "BaP", "IPY", "DahA", "BPE"]
-COMB_CODES = ["FLT", "PYR", "BaA", "CHR", "BbF", "BkF", "BaP", "IPY", "DahA"]
-
-st.session_state.setdefault("entered_values", {})
-st.session_state.setdefault("show_results", False)
-
-
-def save_value(code: str) -> None:
-    st.session_state.entered_values[code] = st.session_state.get(f"input_{code}", "")
-
-
-def clear_values() -> None:
-    st.session_state.entered_values = {}
-    st.session_state.show_results = False
-    for _, code, _ in PRIORITY + ADDITIONAL + ALKYLATED + SULPHUR:
-        if f"input_{code}" in st.session_state:
-            st.session_state[f"input_{code}"] = ""
-    for _, code, _, _ in HOMOLOGUES:
-        if f"input_{code}" in st.session_state:
-            st.session_state[f"input_{code}"] = ""
-
-
-def show_results() -> None:
-    st.session_state.show_results = True
-
-
-def read_values() -> tuple[dict[str, float], list[str], list[str]]:
-    values: dict[str, float] = {}
-    entered: list[str] = []
-    errors: list[str] = []
-    all_codes = [code for _, code, _ in PRIORITY + ADDITIONAL + ALKYLATED + SULPHUR]
-    all_codes += [code for _, code, _, _ in HOMOLOGUES]
-    for code in all_codes:
-        raw = str(st.session_state.entered_values.get(code, "")).strip()
-        if not raw:
-            values[code] = 0.0
-            continue
-        try:
-            value = float(raw)
-            if value < 0:
-                raise ValueError
-            values[code] = value
-            entered.append(code)
-        except ValueError:
-            errors.append(f"{code} must be a non-negative number.")
-    return values, entered, errors
-
-
-def total(values: dict[str, float], codes: list[str]) -> float:
-    return sum(values.get(code, 0.0) for code in codes)
-
-
-RATIOS = [
-    ("Anthracene isomer ratio", "ANT / (ANT + PHE)", ["ANT", "PHE"], lambda v: v["ANT"] / (v["ANT"] + v["PHE"]), lambda x: "Petrogenic (< 0.10)" if x < .10 else "Pyrogenic (> 0.10)" if x > .10 else "At threshold (0.10)", "< 0.10: Petrogenic (unburned petroleum / fossil fuels)<br>> 0.10: Pyrogenic (combustion processes)"),
-    ("Fluoranthene isomer ratio", "FLT / (FLT + PYR)", ["FLT", "PYR"], lambda v: v["FLT"] / (v["FLT"] + v["PYR"]), lambda x: "Petrogenic (< 0.40)" if x < .40 else "Liquid fossil fuel combustion (0.40–0.50)" if x <= .50 else "Grass, wood, or coal combustion (> 0.50)", "< 0.40: Petrogenic<br>0.40–0.50: Liquid fossil fuel combustion<br>> 0.50: Grass, wood, or coal combustion"),
-    ("Benzo[a]anthracene ratio", "BaA / (BaA + CHR)", ["BaA", "CHR"], lambda v: v["BaA"] / (v["BaA"] + v["CHR"]), lambda x: "Petrogenic (< 0.20)" if x < .20 else "Mixed petrogenic and combustion (0.20–0.35)" if x <= .35 else "Pyrogenic, high-temperature combustion (> 0.35)", "< 0.20: Petrogenic<br>0.20–0.35: Mixed petrogenic and combustion<br>> 0.35: Pyrogenic"),
-    ("Indeno[1,2,3-cd]pyrene ratio", "IPY / (IPY + BPE)", ["IPY", "BPE"], lambda v: v["IPY"] / (v["IPY"] + v["BPE"]), lambda x: "Petrogenic (< 0.20)" if x < .20 else "Liquid fossil fuel / vehicular emissions (0.20–0.50)" if x <= .50 else "Grass, wood, or coal combustion (> 0.50)", "< 0.20: Petrogenic<br>0.20–0.50: Liquid fossil fuel combustion<br>> 0.50: Grass, wood, or coal combustion"),
-    ("Benzofluoranthene ratio", "BbF / BkF", ["BbF", "BkF"], lambda v: v["BbF"] / v["BkF"], lambda x: "; ".join((["Motor vehicle exhaust (1.1–1.5)"] if 1.1 <= x <= 1.5 else []) + (["Aluminum smelter (2.5–2.9)"] if 2.5 <= x <= 2.9 else []) + (["Diesel marker (> 0.50; matrix-dependent)"] if x > .5 else [])) or "No listed marker range matched", "1.1–1.5: Motor vehicle exhaust<br>2.5–2.9: Aluminum smelter emissions<br>> 0.50: Diesel marker (matrix-dependent)"),
-    ("Phenanthrene / anthracene", "PHE / ANT", ["PHE", "ANT"], lambda v: v["PHE"] / v["ANT"], lambda x: "Petrogenic dominance (> 15)" if x > 15 else "Petrogenic indication (> 10)" if x > 10 else "Pyrogenic dominance (< 10)", "> 10 (or > 15): Petrogenic dominance<br>< 10: Pyrogenic dominance"),
-    ("Fluoranthene / pyrene", "FLT / PYR", ["FLT", "PYR"], lambda v: v["FLT"] / v["PYR"], lambda x: "Petrogenic origin (< 1.0)" if x < 1 else "Pyrogenic origin (> 1.0)" if x > 1 else "At threshold (1.0)", "< 1.0: Petrogenic origin<br>> 1.0: Pyrogenic origin"),
-    ("Chrysene / benzo[a]anthracene", "CHR / BaA", ["CHR", "BaA"], lambda v: v["CHR"] / v["BaA"], lambda x: "Petrogenic origin (> 1.0)" if x > 1 else "Pyrogenic origin (< 1.0)" if x < 1 else "At threshold (1.0)", "> 1.0: Petrogenic origin<br>< 1.0: Pyrogenic origin"),
-    ("Traffic emission ratio", "BaP / BPE", ["BaP", "BPE"], lambda v: v["BaP"] / v["BPE"], lambda x: "Non-traffic / stationary, industrial, or coal (< 0.60)" if x < .60 else "Traffic / motor vehicle emissions (> 0.60)" if x > .60 else "At threshold (0.60)", "< 0.60: Non-traffic emissions<br>> 0.60: Traffic / motor vehicle emissions"),
-    ("Diesel vs. gasoline ratio", "PYR / BaP", ["PYR", "BaP"], lambda v: v["PYR"] / v["BaP"], lambda x: "Gasoline exhaust indication (< 1.0)" if x < 1 else "Near the approximate diesel marker (~10)" if abs(x - 10) <= .5 else "No listed threshold matched", "~ 10: Diesel engine exhaust<br>< 1.0: Gasoline engine exhaust"),
-    ("BPE / BaP exhaust ratio", "BPE / BaP", ["BPE", "BaP"], lambda v: v["BPE"] / v["BaP"], lambda x: "Diesel exhaust marker (1.2–2.2)" if 1.2 <= x <= 2.2 else "Gasoline exhaust marker (2.5–3.3)" if 2.5 <= x <= 3.3 else "No listed marker range matched", "1.2–2.2: Diesel exhaust<br>2.5–3.3: Gasoline exhaust"),
-    ("Coronene traffic marker", "COR / BPE", ["COR", "BPE"], lambda v: v["COR"] / v["BPE"], lambda x: "Elevated; gasoline vehicle marker (> 0.4)" if x > .4 else "Low; diesel or stationary combustion indication", "Elevated (> 0.4–1.0): Gasoline vehicle exhaust<br>Low: Diesel or stationary combustion"),
-    ("Coniferous biomass marker", "RET / (RET + CHR)", ["RET", "CHR"], lambda v: v["RET"] / (v["RET"] + v["CHR"]), lambda x: "Coniferous / softwood combustion marker (> 0.50)" if x > .5 else "Low retene; fossil fuel combustion indication", "> 0.50: Coniferous / softwood combustion<br>Low / ~ 0: Fossil fuel combustion"),
-    ("Photochemical aging ratio", "BeP / (BeP + BaP)", ["BeP", "BaP"], lambda v: v["BeP"] / (v["BeP"] + v["BaP"]), lambda x: "Fresh combustion indication (near 0.50)" if abs(x - .5) <= .02 else "Aged / photodegraded aerosols (> 0.50)" if x > .5 else "Below supplied aging threshold", "≈ 0.50: Fresh combustion emissions<br>> 0.50: Aged / photodegraded aerosols"),
-    ("Ring-number ratio", "LMW / HMW", LMW_CODES + HMW_CODES, lambda v: total(v, LMW_CODES) / total(v, HMW_CODES), lambda x: "Petrogenic dominance (> 1.0)" if x > 1 else "Pyrogenic dominance (< 1.0)" if x < 1 else "At threshold (1.0)", "> 1.0: Petrogenic dominance (2–3 rings)<br>< 1.0: Pyrogenic dominance (4–6 rings)"),
-    ("Combustion PAH fraction", "ΣCOMB / ΣPAHs", PAH_CODES, lambda v: total(v, COMB_CODES) / total(v, PAH_CODES), lambda x: "Petrogenic (< 0.30)" if x < .30 else "Mixed sources (0.30–0.70)" if x <= .70 else "High-temperature combustion (> 0.70)", "< 0.30: Petrogenic<br>0.30–0.70: Mixed sources<br>> 0.70: High-temperature combustion (9 non-alkylated 4–6 ring PAHs)"),
-]
-
-THRESHOLD_ROWS = [
-    (35, "LMW", "LMW PAHs", LMW_CODES),
-    (36, "HMW", "HMW PAHs", HMW_CODES),
-    (37, "COMB", "Combustion associated PAHs", COMB_CODES),
-    (38, "ΣPAHs", "Sum of PAHs concentrations", PAH_CODES),
-    (39, "ΣCOMB", "Sum of combustion associated PAHs", COMB_CODES),
-]
-
-toolbar = st.columns([1.45, 1.2, 1.0])
-with toolbar[0]:
-    selected_filter = st.radio("Compound category", FILTERS, horizontal=True, label_visibility="collapsed")
-with toolbar[1]:
-    search = st.text_input("Find compound", placeholder="Search name or short form", label_visibility="collapsed")
-with toolbar[2]:
-    unit = st.selectbox("Concentration unit", ["mg/kg", "mg/L"], label_visibility="collapsed")
-
-input_panel, result_panel = st.columns([1.8, 1], gap="medium")
-
-with input_panel:
-    with st.container(border=True):
-        st.subheader("Sample concentrations")
-        st.caption("Enter measured concentrations. Blank values count as 0; ratios appear only when their required inputs have been entered.")
-
-        for title, items in GROUPS:
-            if selected_filter not in ("All", title):
-                continue
-            visible = [item for item in items if not search or search.lower() in f"{item[1]} {item[2]}".lower()]
-            if not visible:
-                continue
-            st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
-            heads = st.columns([.08, .44, .16, .32], gap="small")
-            for column, label in zip(heads, ["No." if title != "Parent and Alkylated Homologues" else "Rings", "PAH name", "Short form", "Concentration"]):
-                column.markdown(f'<div class="table-head">{label}</div>', unsafe_allow_html=True)
-            for item in visible:
-                number, code, name = item[:3]
-                columns = st.columns([.08, .44, .16, .32], gap="small", vertical_alignment="center")
-                columns[0].markdown(f'<div class="row-label">{number}</div>', unsafe_allow_html=True)
-                columns[1].markdown(f'<div class="row-label">{name}</div>', unsafe_allow_html=True)
-                columns[2].markdown(f'<div class="row-label code-label">{code}</div>', unsafe_allow_html=True)
-                columns[3].text_input(
-                    f"{name} concentration", placeholder="Enter value", label_visibility="collapsed",
-                    key=f"input_{code}", value=st.session_state.entered_values.get(code, ""),
-                    on_change=save_value, args=(code,),
-                )
-
-        if selected_filter in ("All", "Other PAH Groups"):
-            st.markdown('<div class="section-title">Other PAH Groups</div>', unsafe_allow_html=True)
-            values, entered_codes, errors = read_values()
-            derived = [
-                (30, "NAPs", "Naphthalene series", ["NAPs"]),
-                (31, "PHEs", "Phenanthrene series", ["PHEs"]),
-                (32, "DBTs", "Dibenzothiophene series", ["DBTs"]),
-                (33, "FLTs", "Fluoranthene series", ["FLTs"]),
-                (34, "PYRs", "Pyrene series", ["PYRs"]),
-            ] + THRESHOLD_ROWS
-            for number, code, name, codes in derived:
-                matches = not search or search.lower() in f"{name} {code}".lower()
-                if not matches:
-                    continue
-                row = st.columns([.08, .44, .16, .32], gap="small", vertical_alignment="center")
-                row[0].markdown(f'<div class="row-label">{number}</div>', unsafe_allow_html=True)
-                row[1].markdown(f'<div class="row-label">{name}</div>', unsafe_allow_html=True)
-                row[2].markdown(f'<div class="row-label code-label">{code}</div>', unsafe_allow_html=True)
-                is_complete = all(code in entered_codes for code in codes)
-                result = f"{total(values, codes):.4g} {unit}" if is_complete and not errors else "Enter all required values"
-                row[3].markdown(f'<div class="row-label">{result}</div>', unsafe_allow_html=True)
-
-        buttons = st.columns([1, 1, 5])
-        buttons[0].button("Show Results", type="primary", on_click=show_results, use_container_width=True)
-        buttons[1].button("Clear values", on_click=clear_values, use_container_width=True)
-
-with result_panel:
-    with st.container(border=True):
-        st.subheader("Diagnostic results")
-        if not st.session_state.show_results:
-            st.caption("Enter values, then select Show Results")
-            st.info("Calculated ratios and source interpretations will appear here.")
-        else:
-            values, entered_codes, errors = read_values()
-            if errors:
-                for error in errors:
-                    st.error(error)
-            elif len(entered_codes) < 2:
-                st.warning("Enter at least two measured values to calculate ratios.")
-            else:
-                st.caption(f"{len(entered_codes)} measured values · {unit}")
-                for code in entered_codes:
-                    compound = next((name for _, candidate, name in PRIORITY + ADDITIONAL + ALKYLATED + SULPHUR if candidate == code), code)
-                    st.markdown(f'<span class="measured">{compound} ({code}): {values[code]:.4g} {unit}</span>', unsafe_allow_html=True)
-                count = 0
-                for name, formula, required, calculate, interpret, guide in RATIOS:
-                    if not all(code in entered_codes for code in required):
-                        continue
-                    try:
-                        value = calculate(values)
-                    except ZeroDivisionError:
-                        continue
-                    if value is None or value != value:
-                        continue
-                    count += 1
-                    st.markdown(
-                        f'<div class="result-card"><h4>{name}<span style="float:right">{value:.4g}</span></h4>'
-                        f'<div class="formula">{formula}</div><div class="classification">{interpret(value)}</div>'
-                        f'<div class="threshold"><b>Threshold guide</b><br>{guide}</div></div>',
-                        unsafe_allow_html=True,
-                    )
-                if count == 0:
-                    st.info("No listed ratio can be calculated yet. Check that the selected compounds form a listed ratio and that its denominator is greater than zero.")
-        st.caption("Ratios are dimensionless. Interpretations are screening guides; consider matrix effects and other evidence.")
+st.html(page_content, unsafe_allow_javascript=True)
